@@ -1,0 +1,16 @@
+*.gd text eol=lf
+*.gdshader text eol=lf
+*.gdshaderinc text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.txt -text
+*.dat binary
+*.glb binary
+*.blend binary
+*.jpg binary
+*.png binary
+*.ico binary
+*.otf binary
+*.ttf binary
+*.ogg binary
+*.pdf binary

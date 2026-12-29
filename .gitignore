@@ -1,0 +1,22 @@
+# Engine and editor state
+.godot/
+.import/
+export_credentials.cfg
+*.translation
+*.blend[0-9]*
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.pck
+*.tmp
+
+# Generated builds, captures and modeling exports
+/build/*
+!/build/.keep
+/qa/*
+!/qa/.keep
+/output/*
+!/output/.keep
