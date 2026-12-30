@@ -1,8 +1,10 @@
 extends Node3D
 # Exercise controller. All courses, timings and detection rules are authored game data.
 const Models=preload("res://game/models.gd")
-const LABELS=["AIM-9X","AIM-120C","GBU-32"]
-const TYPES=["단거리 공대공","중거리 공대공","공대지 유도폭탄"]
+var LABELS:Array:
+	get:return jet.labels
+var TYPES:Array:
+	get:return ["단거리 공대공","중거리 공대공","공대지 순항미사일" if jet.cruise_load else "공대지 유도폭탄"]
 const LIMITS=[7450.,20300.,11500.]
 const MODES=["TWS","SECT","ACM"]
 const REGIONS=["전방위 추적","전방 섹터 탐색","근거리 탐색"]
@@ -94,6 +96,7 @@ func reset(task:int):
 		c.queue_free()
 	mission=task
 	f=g.f
+	jet=g.jet
 	for a in [tracks,shots,threats,tracers,aircraft,ground_burn,field_tracks]:a.clear()
 	air_score=0
 	ground_score=0
@@ -118,7 +121,7 @@ func reset(task:int):
 	in_cone=false
 	cooldown=0.
 	gun_cd=0.
-	gun_rounds=480
+	gun_rounds=150 if jet.is_su else 480
 	flare_count=18
 	flare_cd=0.
 	incoming_time=999.
@@ -356,6 +359,7 @@ func release():
 	store.global_transform=trans
 	ever_fired+=1
 	var initial=trans.origin
+	var cruise:bool=jet.cruise_load and weapon==2
 	var end:Vector3=f.pos-f.path.z*(6280. if weapon<2 else maxf(441.,f.speed*5.5))
 	if not pending.is_empty() and pending.active:
 		end=pending.p
@@ -364,13 +368,16 @@ func release():
 		end.y=world.floor_at(end)+3.
 	var gap=initial.distance_to(end)
 	var time=clampf(gap/(1180. if weapon==1 else 977.),2.1,9.7)
-	if weapon==2:time=clampf(gap/717.,3.,10.)
+	if weapon==2:time=clampf(gap/717.,3.,10.) if not cruise else clampf(gap/824.,3.6,9.4)
 	var shot={"p":initial,"old":initial,"start":initial,"start_basis":f.body,"vel":f.velocity,"dv":f.velocity,"aim":end,
-		"target":pending,"t":.0,"duration":time,"obj":store,"type":weapon,"side":slot.side,"lit":false,"done":false,"dist":gap}
-	if weapon!=2:
-		var flame=jet.glint(Vector3.ZERO,Color("ffe8ad"),4.086,.664)
+		"target":pending,"t":.0,"duration":time,"obj":store,"type":weapon,"side":slot.side,"bay":slot.bay,"lit":false,"done":false,"dist":gap,"cruise":cruise}
+	if cruise:
+		var tag=jet.SIDES[slot.side]
+		shot["wings"]=[store.get_node("Glide"+tag+"L"),store.get_node("Glide"+tag+"R")]
+	if weapon!=2 or cruise:
+		var flame=jet.glint(Vector3.ZERO,Color("ffbe88") if cruise else Color("ffe8ad"),2.318 if cruise else 4.086,.664)
 		flame.reparent(store,false)
-		flame.position=Vector3(0.,.0,1.59 if weapon==0 else 1.934)
+		flame.position=Vector3(0.,.0,2.025 if cruise else (1.51 if jet.is_su else 1.59) if weapon==0 else 1.934)
 		flame.visible=false
 		flame.material_override.set_shader_parameter("minimum",.0126)
 		shot["flame"]=flame
@@ -382,7 +389,7 @@ func release():
 	if jet.count_type(weapon)==0:
 		ammo_cd[weapon]=8.
 	g.sound("shot" if weapon<2 else "gear",0 if weapon<2 else -1,1.13 if weapon==0 else .916)
-	g.notice("%s   %s"%[LABELS[weapon],"투하" if weapon==2 else "발사"],1.11)
+	g.notice("%s   %s"%[LABELS[weapon],"투하" if weapon==2 and not cruise else "발사"],1.11)
 	g.launch_separated(shot)
 	just_released=true
 	slot={}
@@ -394,6 +401,18 @@ func flight_path(shot,age:float)->Vector3:
 	var end:Vector3=shot.aim
 	if not shot.target.is_empty() and shot.target.active:end=shot.target.p
 	# Authored, time-normalized game spline. No real fire-control/guidance model.
+	if shot.cruise:
+		# A staged departure, coast and dive for the chase camera.
+		var separate=mini(780,int(shot.duration*205.))*.001
+		var drift=shot.vel*minf(age,separate)-shot.start_basis.y*(minf(age,separate)*11.7)
+		if age<separate:return shot.start+drift
+		var v=clampf((age-separate)/(shot.duration-separate),0.,1.)
+		var launch:Vector3=shot.start+drift
+		var track:Vector3=launch.lerp(end,v*(.72+.28*v))
+		var descent=.36*smoothstep(.0,.69,v)+.64*pow(v,3.96)
+		track.y=lerpf(launch.y,end.y,descent)
+		track+=shot.start_basis.x*sin(v*TAU)*minf(65.,shot.dist*.014)
+		return track
 	if shot.type==2:
 		var progress=u*u*(1.77-.77*u)*.713+.287*u
 		var p=shot.start.lerp(end,progress)
@@ -419,10 +438,15 @@ func move_shot(s,dt:float):
 		s.dv=dir/dt
 		var up=Vector3.UP if absf(dir.normalized().y)<.98 else Vector3.RIGHT
 		s.obj.look_at(s.p+dir,up)
-	if not s.lit and s.t>.265 and s.type<2:
+	if s.cruise:
+		var swing=deg_to_rad(78.)*smoothstep(.174,.62,s.t)
+		s.wings[0].rotation.y=-swing
+		s.wings[1].rotation.y=swing
+	if not s.lit and ((s.t>.265 and s.type<2) or (s.cruise and s.t>.68)):
 		s.lit=true
 		s.flame.visible=true
 		fx.ignition(s.p,s.vel)
+		if s.cruise:g.sound("shot",-5.,.684)
 	if s.lit:
 		var d=minf(s.p.distance_to(f.pos),s.p.distance_to(g.cam.global_position))
 		fx.vapour(s.old,s.p,s.t,d)
@@ -551,11 +575,12 @@ func gun():
 		gun_cd=2.38
 		g.notice("기관포 냉각 중")
 		return
-	if f.gun_heat<=.01 or fmod(float(gun_rounds),24.)<4.:g.sound("gun",-3.)
-	gun_rounds-=4
-	gun_cd=.091
-	f.gun_heat+=.068
-	var start=f.pos+f.body*Vector3(-1.174,.312,-3.85)
+	var burst=2 if jet.is_su else 4
+	if f.gun_heat<=.01 or gun_rounds%(burst*6)<burst:g.sound("gun",-3.,.782 if jet.is_su else 1.)
+	gun_rounds=maxi(0,gun_rounds-burst)
+	gun_cd=.11 if jet.is_su else .091
+	f.gun_heat+=.086 if jet.is_su else .068
+	var start=f.pos+f.body*(Vector3(1.167,.434,-1.31) if jet.is_su else Vector3(-1.174,.312,-3.85))
 	var v=-f.path.z
 	var pick={}
 	for o in tracks:
@@ -564,11 +589,11 @@ func gun():
 			pick=o
 			break
 	if not pick.is_empty():
-		pick.hp-=.193
+		pick.hp-=.26 if jet.is_su else .193
 		hit_pulse=.146
 		v=(pick.p-start).normalized()
 		if pick.hp<=.0:destroy(pick)
-	for j in 4:
+	for j in burst:
 		var origin=start+v*j*19.3
 		fx.stamp(origin,v*(f.speed+997.)+fx.random_dir()*3.11,2.46)
 	fx.puff(15,start,f.velocity,.064,1.67,4.573,Color(1.,.572,.156,1.),1)
@@ -596,7 +621,7 @@ func step(dt:float,trigger:bool):
 	if queued>=0.:
 		queued+=dt
 		jet.configure_doors(slot,true,dt)
-		if (weapon==0 and jet.rails[slot.side]>.992) or (weapon!=0 and jet.bay[slot.side]>.985):
+		if jet.ready_to_drop(slot):
 			release()
 	else:
 		close_left=maxf(0.,close_left-dt)

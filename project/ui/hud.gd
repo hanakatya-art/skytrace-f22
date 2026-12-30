@@ -67,10 +67,7 @@ func start(game):
 		feeds.append(vp)
 		inputs.append(c)
 		maps.append(vp.get_texture())
-	g.jet.lcd_textures(maps)
-	# Use the original vertices, so zoom, head motion and the rolling deck stay in sync.
-	for display in g.jet.screens:
-		glass_corners.append(display.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+	bind_screens()
 	scope=SubViewport.new()
 	scope.name="Visual ID"
 	scope.size=Vector2i(512,512)
@@ -84,6 +81,14 @@ func start(game):
 	optics.near=.42
 	optics.far=38500.
 	maps.append(scope.get_texture())
+
+func bind_screens():
+	g.jet.lcd_textures(maps)
+	glass_active=-1
+	glass_corners.clear()
+	# Use each new model's actual display geometry for cockpit hit testing.
+	for display in g.jet.screens:
+		glass_corners.append(display.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 
 func _exit_tree():
 	if is_instance_valid(g) and is_instance_valid(g.jet):
@@ -181,15 +186,54 @@ func sky_row():
 		rect(x,32,143,43,ac(INK2,.91 if active else .751))
 		tx(x+14,52,labels[j],17,CYAN if active else MILK,BOLD)
 		keycap(x+103,53,keys[j],27,CYAN if active else GRAY)
+func airframe_tabs(x:float,y:float,w:float):
+	var width=(w-8.)*.5
+	for i in 2:
+		var px=x+(width+8.)*i
+		var active=g.sukhoi==(i==1)
+		var hot=add_hit("air_su57" if i else "air_f22",Rect2(px,y,width,44))
+		var fg=CYAN if active or hot else MILK
+		rect(px,y,width,44,Color(.044,.21,.252,.93) if active else (Color(.119,.197,.241,.93) if hot else GLASS))
+		rect(px,y,width,44,ac(CYAN if active or hot else GRAY,.86 if active or hot else .4),1.32)
+		if active:rect(px,y+41,width,3,CYAN)
+		var path=[xy(0,-16),xy(2,-11),xy(3,-5),xy(11,4),xy(11,7),xy(6,8),xy(8,12),xy(4,13),xy(2,11),xy(0,15)]
+		if not i:path=[xy(0,-16),xy(2,-10),xy(4,-8),xy(4,-5),xy(11,3),xy(11,7),xy(6,5),xy(8,11),xy(6,13),xy(3,11),xy(0,11)]
+		for j in range(path.size()-2,0,-1):path.append(xy(-path[j].x,path[j].y))
+		for j in path.size():path[j]+=xy(px+29,y+22)
+		shape(path,fg)
+		tx(px+52,y+21,"Su-57" if i else "F-22A",21,fg,MONO)
+		keycap(px+width-46,y+21,"E" if i else "Q",29,CYAN if active else GRAY)
+
+func stores_strip():
+	var air=g.choice==3
+	var change=g.sukhoi and not air
+	var hot=change and add_hit("strike_option",Rect2(1095,791,446,55))
+	var labels=g.jet.labels
+	tx(1539,718,("057   /   SU-57" if g.sukhoi else "06–112   /   F-22A")+"      ·      "+g.jet.gun_name,19,MILK,MONO,2,2)
+	rect(1095,737,446,53,ac(INK,.724))
+	tx(1115,762,"공대공",17,ICE,BOLD)
+	tx(1519,763,"%s ×2    %s ×%d"%[labels[0],labels[1],4 if air else 2],18,MILK,MONO,2)
+	rect(1095,791,446,55,Color(.066,.277,.295,.94) if hot else ac(INK,.821))
+	if change:
+		rect(1095,791,446,55,ac(CYAN,.91 if hot else .59),1.4)
+		tx(1115,818,"공대지",17,CYAN,BOLD)
+		tx(1219,818,labels[2]+" ×2",19,MILK,MONO)
+		keycap(1415,818,"R",30,CYAN)
+		tx(1518,818,"변경",17,CYAN,BOLD,2)
+	else:
+		tx(1115,818,"공대지" if not air else "요격 전용",17,ICE,BOLD)
+		tx(1519,818,labels[2]+" ×2" if not air else "공대공 무장 6발",18,MILK,MONO if not air else BOLD,2)
+
 func home_screen():
 	draw_texture_rect(text_gradient,Rect2(0,0,927,900),false)
 	draw_texture_rect(fade_gradient,Rect2(0,0,1600,118),false,ac(MILK,.581))
 	draw_texture_rect(fade_gradient,Rect2(0,900,1600,-219),false,ac(MILK,.944))
 	top_logo();sky_row()
-	tx(54,133,"F-22A",105,MILK,SPEED)
-	tx(298,148,"RAPTOR",45,CYAN,NUM)
-	tx(58,206,"전술 비행 시뮬레이터",21,GRAY,REG)
-	line(58,239,528,239,ac(GRAY,.287))
+	var title="SU-57" if g.sukhoi else "F-22A"
+	tx(54,130,title,98,MILK,SPEED)
+	var label_x=75+sz(title,98,SPEED)
+	tx(label_x,141,"PAK FA" if g.sukhoi else "RAPTOR",42,CYAN,NUM)
+	airframe_tabs(54,191,483)
 	tx(58,264,"비행 선택",18,MILK,BOLD)
 	tx(526,264,"01  —  07",15,GRAY,MONO,2)
 	for j in range(g.SORTIES.size()):
@@ -208,7 +252,9 @@ func home_screen():
 		tx(480,y+24,g.SORTIE_EN[j],18,CYAN if picked else GRAY,NUM,2)
 		if active or picked:route([xy(507,y+16),xy(514,y+23),xy(507,y+30)],c,2.3)
 		if not picked:line(58,y+48,530,y+48,ac(GRAY,.13))
-	var desc=g.BRIEFS[g.choice].split("\n")
+	var brief=g.BRIEFS[g.choice]
+	if g.choice==4 and g.jet.cruise_load:brief=brief.replace("유도폭탄의 낙하","Kh-69의 날개 전개")
+	var desc=brief.split("\n")
 	for j in desc.size():tx(59,666+j*28,desc[j],17,Color("cee0e8"),REG)
 	var active=add_hit("start",Rect2(54,735,483,66))
 	rect(54,735,483,66,Color("a8ffef") if active else CYAN)
@@ -222,12 +268,8 @@ func home_screen():
 		rect(x,820,item[4],46,ac(MILK,.16 if hot else .069))
 		keycap(x+16,843,item[1],30,CYAN)
 		tx(x+63,842,item[2],17,CYAN if hot else MILK,BOLD)
-	# airframe and sortie datum on a restrained lower information line
-	tx(1541,799,"HAEON    /    06–112",23,MILK,NUM,2,2)
-	tx(1541,828,"해온 군도      65.5 × 65.5 km",16,MILK,REG,2,2)
-	line(1230,854,1540,854,ac(MILK,.461))
-	for i in range(9):
-		rect(1230+i*8,851,3,6,CYAN if i<4 else ac(GRAY,.64))
+	stores_strip()
+	tx(1096,877,"해온 군도    /    65.5 × 65.5 km",15,GRAY,REG,0,1)
 	if add_hit("quit",Rect2(1413,856,128,39)):
 		tx(1540,878,"종료   ESC",15,CYAN,BOLD,2)
 	else:tx(1540,878,"종료   ESC",15,GRAY,REG,2)
@@ -240,18 +282,22 @@ func showroom():
 		draw_texture_rect(fade_gradient,Rect2(0,900,1600,-216),false)
 	top_logo()
 	btn("back",1393,30,155,44,"메뉴  ·  ESC")
+	airframe_tabs(988,30,378)
 	if not g.h_pit:
 		tx(51,139,"기체 점검",38,MILK,BOLD)
-		tx(52,187,"06–112   /   F-22A    1 : 1",16,CYAN,MONO)
-		var keys=["기체 전체","캐노피","쌍발 엔진","내부 무장창","조종석"]
-		for i in 5:
-			var y=221+i*49
-			var on=add_hit("part"+str(i),Rect2(52,y,269,43))
-			rect(52,y,269,43,ac(CYAN,.237) if i==g.hangar else (ac(MILK,.113) if on else GLASS))
-			rect(52,y,3.,43,CYAN if g.hangar==i else ac(GRAY,.143))
+		tx(52,187,"057   /   Su-57    1 : 1" if g.sukhoi else "06–112   /   F-22A    1 : 1",16,CYAN,MONO)
+		var keys=["기체 전체","캐노피","쌍발 엔진","내부 무장창","조종석","무장 상세"]
+		for i in keys.size():
+			var y=214+i*43
+			var on=add_hit("part"+str(i),Rect2(52,y,269,39))
+			rect(52,y,269,39,ac(CYAN,.237) if i==g.hangar else (ac(MILK,.113) if on else GLASS))
+			rect(52,y,3.,39,CYAN if g.hangar==i else ac(GRAY,.143))
 			tx(72,y+21,"0"+str(i+1),15,CYAN,MONO)
 			tx(123,y+20,keys[i],18,MILK if i!=g.hangar else CYAN,BOLD)
-		var options=[["demo_hood","C","캐노피",g.h_hood],["demo_gear","G","착륙장치",g.h_gear],["demo_bays","B","무장창",g.h_bays],["demo_flaps","A","조종면",g.h_flaps],["demo_boost","Z","애프터버너",g.h_afterburner],["demo_nozzle","N","노즐 정비 개방",g.h_nozzle]]
+		if g.hangar==5:
+			weapon_exhibit()
+			return
+		var options=[["demo_hood","C","캐노피",g.h_hood],["demo_gear","G","착륙장치",g.h_gear],["demo_bays","B","무장창",g.h_bays],["demo_flaps","A","조종면",g.h_flaps],["demo_boost","Z","애프터버너",g.h_afterburner],["demo_nozzle","N","노즐 확장" if g.sukhoi else "노즐 정비 개방",g.h_nozzle]]
 		for i in options.size():
 			var a=options[i]
 			var y=479+i*48
@@ -261,14 +307,40 @@ func showroom():
 			tx(123,y+21,a[2],18,MILK,BOLD)
 			tx(316,y+21,"ON" if a[3] else "OFF",17,CYAN if a[3] else GRAY,MONO,2)
 		btn("load",52,783,269,49,"탑재  /  "+("공대공" if g.jet.all_air else "다목적")+"    L")
+		if g.sukhoi:btn("strike_option",52,839,269,42,"공대지  /  "+g.jet.labels[2]+"    R",false,false,16)
 		if g.hangar==2:btn("demo_plan",1063,786,232,45,("후면" if g.h_plan else "상부 연결부")+" 보기  ·  T",g.h_plan)
 		btn("look",1318,786,228,45,"회전  "+("멈춤" if g.h_turn else "시작")+"  ·  SPACE")
 		tx(1545,859,"U 정보 숨기기     드래그 회전     휠 확대",18,MILK,BOLD,2,2)
-		var desc=["전장 18.92 m    /    날개폭 13.54 m","캐노피 프레임 · 조종사 · 사출 좌석","N   노즐 개폐     /     Z   애프터버너","AIM-9X  ×2   /   AIM-120C  ×4" if g.jet.all_air else "AIM-9X  ×2   /   AIM-120C  ×2   /   GBU-32  ×2"]
-		tx(873,854,desc[g.hangar],18,MILK,BOLD,1,2)
+		var labels=g.jet.labels
+		var load_text=labels[0]+"  ×2   /   "+labels[1]+("  ×4" if g.jet.all_air else "  ×2   /   "+labels[2]+"  ×2")
+		var desc=["전장 20.10 m    /    날개폭 14.10 m" if g.sukhoi else "전장 18.92 m    /    날개폭 13.54 m","캐노피 프레임 · 조종사 · 사출 좌석","A   추력 편향     /     N   노즐 확장" if g.sukhoi else "N   노즐 개폐     /     Z   애프터버너",load_text]
+		tx(790,854,desc[g.hangar],18,MILK,BOLD,1,2)
 	else:
 		btn("part0",519,32,226,43,"기체 전체 보기   1")
-		tx(813,53,"드래그로 계기판과 조종석 둘러보기",17,GRAY)
+		tx(770,53,"드래그로 둘러보기",16,GRAY)
+func weapon_exhibit():
+	var display=g.exhibit
+	var k=display.selection
+	tx(52,502,"무장 선택",17,GRAY,BOLD)
+	keycap(268,502,"TAB",51,GRAY)
+	for i in display.names.size():
+		var y=528+i*53
+		var hot=add_hit("show_store"+str(i),Rect2(52,y,269,47))
+		rect(52,y,269,47,ac(CYAN,.22) if k==i else (ac(MILK,.13) if hot else GLASS))
+		rect(52,y,3,47,CYAN if k==i else ac(GRAY,.143))
+		tx(73,y+23,display.names[i],19,CYAN if k==i else MILK,MONO)
+		tx(303,y+23,["단거리","중거리","유도폭탄","순항미사일"][i],15,CYAN if k==i else GRAY,BOLD,2)
+	var title=display.names[k]
+	tx(395,159,title,63,MILK,SPEED,0,2)
+	if display.su:
+		tx(420+sz(title,63,SPEED),166,display.LETTERING[k],22,ICE,MONO,0,2)
+	tx(400,221,display.TYPES[k],23,CYAN,BOLD,0,2)
+	tx(397,789,display.station(),19,ICE,BOLD,0,2)
+	tx(397,830,display.note(),22,MILK,BOLD,0,2)
+	if k==3:btn("extend",1056,783,240,48,("날개 접기" if display.open else "날개 전개")+"    A")
+	btn("look",1313,783,231,48,"회전  "+("멈춤" if g.h_turn else "시작")+"  ·  SPACE")
+	tx(1545,859,"U 정보 숨기기     드래그 회전     휠 확대",18,MILK,BOLD,2,2)
+
 func _draw():
 	if g==null:return
 	if drawn_state!=g.page+g.overlay:
@@ -372,7 +444,7 @@ func tape(x:float,y:float,air:bool,tall:=true):
 	var s=1 if air else -1
 	var v=speed_val() if air else alt_val()
 	var accent=ORANGE if (air and f.stall) or (not air and f.near_ground) else CYAN
-	var sub=10. if air else (20. if g.metric and f.agl<450. else (50. if g.metric else (50. if f.agl<450. else 100.)))
+	var sub=(20. if g.metric else 10.) if air else (20. if g.metric and f.agl<450. else (50. if g.metric else (50. if f.agl<450. else 100.)))
 	var spacing=17.7 if tall else 15.882
 	var hh=8 if tall else 6
 	var anchor=roundi(v/sub)
@@ -608,7 +680,7 @@ func engine_strip():
 	tx(x+169,y,"%d%%"%roundi(f.gas*100),17,MILK,MONO,2)
 	line(x+188,y-10,x+188,y+10,ac(GRAY,.561))
 	tx(x+207,y,"FUEL",17,GRAY,MONO)
-	tx(x+336,y,"%d%%"%int(f.fuel/80.7),18,CYAN if f.fuel>560. else CORAL,MONO,2)
+	tx(x+336,y,"%d%%"%int(f.fuel*100./f.tank),18,CYAN if f.fuel>560. else CORAL,MONO,2)
 	line(x+355,y-10,x+355,y+10,ac(GRAY,.561))
 	tx(x+374,y,"HP",17,GRAY,MONO)
 	tx(x+466,y,"%d%%"%ceil(f.integrity),18,CYAN if f.integrity>67. else CORAL,MONO,2)
@@ -782,7 +854,10 @@ func alerts():
 		if g.course.phase<=1 or g.course.phase>=4 or (g.course.phase==3 and ops.target.is_empty()) or g.elapsed-g.course.prior<11.2:
 			message(800,lower,guide0,MILK,17)
 	elif g.intro>0. and not g.watching and g.pop<0:
-		message(800,lower,INSTRUCTION[g.mission],MILK,18)
+		var tip=INSTRUCTION[g.mission]
+		if g.mission==4:tip=tip.replace("유도폭탄",ops.LABELS[2]).replace("투하","발사" if g.jet.cruise_load else "투하")
+		if g.metric:tip=tip.replace("140 KT","260 km/h")
+		message(800,lower,tip,MILK,18)
 	if g.fly_mouse and not g.dragging and g.overlay=="":
 		var at=get_local_mouse_position()
 		h_sw=1
@@ -794,7 +869,13 @@ func alerts():
 func follow_screen():
 	var shot=g.watch_shot
 	var kind=ops.weapon if shot.is_empty() else shot.type
-	var label=["측면 발사대","기체 하부","폭탄 분리"][kind] if shot.is_empty() else "탄체 추적"
+	var label="탄체 추적"
+	if shot.is_empty():
+		if g.sukhoi:
+			label="날개 뿌리 발사대" if kind==0 else ("후방 무장창" if ops.slot.get("bay",0)==1 else "전방 무장창")
+		else:
+			label=["측면 발사대","주 무장창","폭탄 분리"][kind]
+	if not shot.is_empty() and shot.cruise and shot.t<.86:label="기체 분리" if shot.t<.18 else "날개 전개"
 	var value=""
 	var hit=g.watch_hold>0.
 	var amt=.0
@@ -880,9 +961,9 @@ func results():
 	divider(74,392,554)
 	var table=[["최고 속도","M %.2f"%f.top_speed],["최대 하중","%.1f G"%f.peak_g],["이동 거리","%.1f km"%(f.distance*.001)],["잔여 연료","%d kg"%int(f.fuel)],["공중 격추","%02d"%ops.air_score],["지상 명중","%02d"%ops.ground_score],["미사일 회피","%02d"%ops.evades],["무장 발사","%02d"%ops.ever_fired]]
 	if g.mission in [1,2]:
-		table[4]=["착륙 속도","%.0f KT"%f.touchdown_speed] if g.mission==2 else ["고도","%d m"%f.asl]
+		table[4]=["착륙 속도",touchdown_value()] if g.mission==2 else ["고도","%d m"%f.asl]
 		table[5]=["접지 강하율","%.1f m/s"%f.touchdown_rate] if g.mission==2 else ["상승률","%.1f m/s"%f.v_speed]
-		table[6]=["중심선 편차","%.1f m"%f.touchdown_deviation] if g.mission==2 else ["속도","%d KT"%(f.speed*f.KTS)]
+		table[6]=["중심선 편차","%.1f m"%f.touchdown_deviation] if g.mission==2 else ["속도","%d %s"%[speed_val(),speed_units()]]
 		table[7]=["기체 상태","%.0f%%"%f.integrity]
 	for j in range(8):
 		var row=table[j]
@@ -930,8 +1011,8 @@ func guide():
 	["W  S","추력 증가 · 감소"],["SHIFT","애프터버너  ·  누르고 유지"],["Z","슈퍼크루즈 전환"],["G","착륙장치 전개 · 수납"],
 	["B","공중 감속 · 지상 제동"],["Q","마우스로 조종"],["O","자세 안정 보조 전환"],["P","고도 · 방위 유지"],["J","항로 비행 · 착륙 보조"],["K","표적 추적 선회"]]],
 	["02","센서와 무장",[
-	["R  /  ,","레이더 전원 · 탐색 모드"],["−  /  +","탐색 거리 조절"],["TAB","다음 표적 선택"],["L","자동 잠금 전환"],["1","AIM-9X   단거리 공대공"],["2","AIM-120C   중거리 공대공"],["3","GBU-32   공대지 유도폭탄"],
-	["SPACE","발사 · 투하  /  좌클릭"],["CTRL","기관포 연사"],["X","플레어 방출"],["C","발사 추적 카메라 전환"],["M","전술 지도 · 경유지 지정"],["N","다음 경유지"]]],
+	["R  /  ,","레이더 전원 · 탐색 모드"],["−  /  +","탐색 거리 조절"],["TAB","다음 표적 선택"],["L","자동 잠금 전환"],["1",ops.LABELS[0]+"   "+ops.TYPES[0]],["2",ops.LABELS[1]+"   "+ops.TYPES[1]],["3",ops.LABELS[2]+"   "+ops.TYPES[2]],
+	["SPACE","발사 · 투하  /  좌클릭"],["CTRL",g.jet.gun_name+"   기관포 연사"],["X","플레어 방출"],["C","발사 추적 카메라 전환"],["M","전술 지도 · 경유지 지정"],["N","다음 경유지"]]],
 	["03","시점과 환경",[
 	["V","시점 순환"],["F1  F2","조종석 · 추적 시점"],["F3  F4","무장창 · 관측 시점"],["RMB","우클릭 드래그 · 휠 확대"],[".","조종석 계기판 내려다보기"],["F  F5  E","계기 전환 · 경보 · 표적 관측"],["U","비행 정보 표시 전환"],["I","속도 · 고도 단위 전환"],["T  Y","시간대 · 날씨 변경"],["F8","소리 켜기 · 끄기"],["F10  F11","화질 · 전체 화면"],["BACKSPACE","비행 다시 시작"],["ESC","추적 종료 · 일시 정지"]]]
 	]
@@ -950,7 +1031,7 @@ func guide():
 	divider(145,751,1310)
 	tx(145,790,"비행 팁",17,CYAN,BOLD)
 	tx(248,790,"자동 조종 중에는 방향키로 수동 조종을 재개합니다. 접근 경보가 울리면 X 키를 누르거나 급선회하세요.",17,MILK,REG)
-	tx(248,820,"착륙장치는 315 KT 이하에서 전개하세요. J로 착륙을 돕고, 자유 비행에서는 F7로 편대를 전환합니다.",16,GRAY,REG)
+	tx(248,820,"메뉴와 기체 점검에서 Q · E로 기체를 바꿉니다. Su-57은 R로 공대지 무장을 바꾸고, 자유 비행에서는 F7로 편대를 전환합니다.",16,GRAY,REG)
 
 func tactical():
 	block(170,48,1260,803)

@@ -1,5 +1,6 @@
 extends "res://ui/ink.gd"
 const NAMES=["NAV  /  INS","RDR  /  SEARCH","PFD  /  ATT","SYS  /  ENG","RWR  /  TERR"]
+const RUSSIAN=["НАВ  /  ИНС","РЛС  /  ОБЗОР","КПИ  /  КРЕН","СИС  /  ДВИГ","СПО  /  РЕЛЬЕФ"]
 var channel=0
 var active=false
 func init(game,i:int):
@@ -10,7 +11,8 @@ func init(game,i:int):
 func _draw():
 	if g==null:return
 	bind(g)
-	rect(0,0,480,480,Color("050f14"))
+	var ru=g.sukhoi
+	rect(0,0,480,480,Color("041b20") if ru else Color("050f14"))
 	if channel==0:
 		draw_map(Rect2(5,5,470,470))
 		rect(5,2,470,50,GLASS)
@@ -21,9 +23,9 @@ func _draw():
 		tx(451,459,"BRG "+lead(rad_to_deg(f.bearing(ops.TOWNS[ops.wp]))),18,ORANGE,MONO,2)
 	elif channel==1:
 		radar(xy(240,226),170)
-		tx(24,66,"RNG",16,GRAY,MONO)
+		tx(24,66,"ДАЛ" if ru else "RNG",16,GRAY,MONO)
 		tx(452,66,"KM",16,GRAY,MONO,2)
-		tx(61,423,"TRK",18,GRAY,MONO)
+		tx(61,423,"ЦЕЛЬ" if ru else "TRK",18,GRAY,MONO)
 		if not ops.target.is_empty():
 			var o=ops.target
 			tx(125,423,o.id,24,CYAN,MONO)
@@ -31,7 +33,7 @@ func _draw():
 			tx(418,423,"TGT",20,MILK,MONO,2)
 		else:tx(121,423,"---",22,GRAY,MONO)
 		tx(25,460,"A/A    A/G    "+(ops.MODES[ops.radar_mode] if ops.radar_on else "STBY"),18,CYAN,MONO)
-		tx(451,460,"LOCK" if ops.lock_ok else "SCAN",19,ORANGE,MONO,2)
+		tx(451,460,("ЗАХВАТ" if ops.lock_ok else "ПОИСК") if ru else ("LOCK" if ops.lock_ok else "SCAN"),19,ORANGE,MONO,2)
 	elif channel==2:
 		draw_set_transform(xy(240,230),-f.roll)
 		var h=clampf(f.pitch*273,-211.,211.)
@@ -59,14 +61,15 @@ func _draw():
 				cir(at,66,STEEL,11.,2.36,7.073)
 				cir(at,66,ORANGE if pct>.948 else CYAN,8.,2.36,2.36+pct*4.712)
 				tx(at.x,at.y-9,"%03d"%int(val),31,MILK,MONO,1)
-				tx(at.x,at.y+26,"RPM" if not i else "EGT",18,ICE,MONO,1)
-		tx(23,387,"FUEL",21,CYAN,MONO)
-		bar(97,380,224,14,f.fuel/8070.,CYAN)
+				tx(at.x,at.y+26,("ОБ/М" if not i else "Т ГАЗ") if ru else ("RPM" if not i else "EGT"),18,ICE,MONO,1)
+		tx(23,387,"ТОПЛ" if ru else "FUEL",21,CYAN,MONO)
+		bar(97,380,224,14,f.fuel/f.tank,CYAN)
 		tx(458,388,"%d KG"%int(f.fuel),19,MILK,MONO,2)
-		for i in 3:tx(24+i*146,444,["9X","120C","GBU"][i]+" ×%d"%g.jet.count_type(i),22,ORANGE,MONO)
+		var labels=["Р-74М2","Р-77М","Х-69" if g.jet.cruise_load else "КАБ-500С"] if ru else ["9X","120C","GBU"]
+		for i in 3:tx(21+i*146,444,labels[i]+" ×%d"%g.jet.count_type(i),20 if ru else 22,ORANGE,MONO)
 	else:terrain()
 	rect(0,0,480,44,INK)
-	tx(18,23,NAMES[channel],22,CYAN,MONO)
+	tx(18,23,RUSSIAN[channel] if ru else NAMES[channel],22,CYAN,MONO)
 	var stat=["HDG "+lead(f.heading),"%02d KM"%(ops.range_m/1000.),"HDG "+lead(f.heading),"A/B" if f.afterburner else "SUPER" if f.dry_cruise else "DRY","ALERT" if ops.threat_index>=0 else "CLEAR"][channel]
 	tx(463,23,stat,22,MILK,MONO,2)
 	rect(1,1,478,478,STEEL,3.)

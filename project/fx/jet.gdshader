@@ -3,6 +3,7 @@ render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabl
 uniform sampler2D grain:filter_linear_mipmap,repeat_enable;
 uniform float input_power=0.0;
 uniform int type=0;
+uniform bool round_nozzle=false;
 uniform float tick=0.;
 uniform float clock_offset=0.;
 void fragment(){
@@ -20,12 +21,17 @@ void fragment(){
   float smoke=smoothstep(0.,.22,v)*(.027+.084*cell)*wisps;
   vec3 first=mix(vec3(1.,.233,.034),vec3(1.,.621,.174),wisps*.81);
   vec3 haze=mix(vec3(.448,.364,.764),vec3(.96,.455,.302),cell);
-  ALBEDO=mix(first,haze,smoothstep(.133,.723,v));
+  if(round_nozzle){
+   first=mix(vec3(1.,.438,.166),vec3(1.,.742,.518),wisps);
+   haze=mix(vec3(.318,.433,1.),vec3(.878,.578,.957),cell);
+   body+=.105*cell*(1.-v);
+  }
+  ALBEDO=mix(first,haze,round_nozzle ? smoothstep(.069,.446,v) : smoothstep(.133,.723,v));
   ALPHA=input_power*pulse*fade*(body+smoke);
  }else if(type==1){
-  // Follow the rectangular throat rather than projecting a round disc.
+  // Match the glow to the selected nozzle cross-section.
   vec2 p=abs(UV*2.-1.);
-  float gate=pow(pow(p.x,8.)+pow(p.y,8.),.125);
+  float gate=round_nozzle ? length(p) : pow(pow(p.x,8.)+pow(p.y,8.),.125);
   float streaks=texture(grain,vec2(u*.9+t*.13,v*.19-t*.39)).g;
   float hot=clamp(.455+.381*(1.-gate)+.188*streaks-.111*n.r,0.,1.);
   ALBEDO=mix(vec3(1.,.105,.009),vec3(1.,.724,.218),hot*hot);

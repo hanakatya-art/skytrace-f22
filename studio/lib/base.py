@@ -52,14 +52,17 @@ def material(name,hx,metal=.35,rough=.4,tex='',mapping='body',emit=0.,alpha=1.):
   p.inputs['Emission Strength'].default_value=emit
  mt[name]=m
  return m
-skin=material('01 | Have Grey','909ba6',.47,.415,'Strata')
+family=globals().get('AIR_ID','F22A')
+center=globals().get('S_CENTER',9.46)
+pak=family=='Su57'
+skin=material('01 | Север • pixel','8191a4',.31,.475,'Boreal','pak') if pak else material('01 | Have Grey','909ba6',.47,.415,'Strata')
 under=material('02 | Belly','939fa7',.42,.49)
 rim=material('03 | RAM edge','b4bcc3',.34,.41)
 alm=material('04 | Tapes','a4aeb7',.34,.41)
 dove=material('05 | Light grey','a7b2ba',.4,.44)
 slate=material('06 | Mottled titanium','647381',.49,.455)
 side=material('07 | Side coating','828e99',.40,.47)
-finmat=material('08 | Tail code','88939f',.39,.435,'Tail','fin')
+finmat=material('08 | Сокол • fins','748ba3',.28,.5,'Falcon','empennage') if pak else material('08 | Tail code','88939f',.39,.435,'Tail','fin')
 radome=material('09 | Nose','8c9498',.18,.49)
 fine=material('11 | Panel seams','57616c',.38,.48)
 seam=material('12 | Shadow gaps','2b333c',.32,.52)
@@ -88,7 +91,7 @@ teal=material('36 | Panel light','8deee7',.09,.4,emit=.92)
 soft=material('37 | Cushion','393e34',.05,.77)
 visor=material('38 | Pilot visor','202e34',.72,.105)
 screens=[material('Display_'+str(i),'36515b',.07,.32,'MFD','mfd'+str(i),.8) for i in range(4)]
-def world(v):return V((v[0],9.46-v[1],v[2]))
+def world(v):return V((v[0],center-v[1],v[2]))
 def delta(v):return V((v[0],-v[1],v[2]))
 def mix(a,b,t):return a+(b-a)*t
 def blend(a,b,t):return V(a).lerp(V(b),t)
@@ -124,7 +127,7 @@ def collection(name):
   c=bpy.data.collections.new(name);scene.collection.children.link(c);bins[name]=c
  return bins[name]
 group='';sub='';unit=''
-def joint(name,loc=(0,9.46,0),parent='F22A',cat=None):
+def joint(name,loc=(0,center,0),parent=family,cat=None):
  global group,sub,unit
  if cat:group=cat
  unit=name;sub='Body'
@@ -244,7 +247,11 @@ def make_all():
      if uv[j] is not None:s,t=uv[j]
      else:
       x,a,z=verts[j]
-      if how.startswith('heat'):
+      if how=='pak':
+       s=x/15.+.5;t=1.-(a+.25)/20.8
+      elif how=='empennage':
+       s=(a-13.8)/5.1;t=(z+.15)/2.75
+      elif how.startswith('heat'):
        tile=int(how[-1])
        across=sat(.5+(abs(x)-.906)/1.369)
        k=sat(abs((x-.906 if x>=0. else x+.906)/.648))
@@ -261,4 +268,4 @@ def make_all():
   me.update()
   total+=sum((len(f)-2) for f in faces)
  print('AIRFRAME |',len(blocks),'mesh groups |',total,'triangles',flush=True)
-joint('F22A',parent=None,cat='01   /   Airframe')
+joint(family,parent=None,cat='01   /   Airframe')

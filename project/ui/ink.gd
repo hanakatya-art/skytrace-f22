@@ -78,7 +78,8 @@ func jet_symbol(at:Vector2,rot:float,r:float,c:Color):
 	shape(ps,c)
 func lead(t:float):return "%03d"%(int(round(fposmod(t,360.)))%360)
 func distance(d:float):return ("%.1f km"%(d*.001)) if d>=1000 else ("%d m"%int(d))
-func speed_val():return f.speed*3.6 if g.metric else f.ias*f.KTS
+func speed_val():return f.ias*(3.6 if g.metric else f.KTS)
+func touchdown_value()->String:return "%.0f km/h"%(f.touchdown_speed*1.852) if g.metric else "%.0f KT"%f.touchdown_speed
 func speed_units():return "KM/H" if g.metric else "KIAS"
 func alt_val():return f.asl if g.metric else f.asl*f.FT
 func alt_units():return "M" if g.metric else "FT"

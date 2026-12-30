@@ -9,6 +9,7 @@ const RWY_Y := 14.183
 const BASE_X := -7870.0
 const BASE_Z := 6800.0
 
+var is_su:=false
 var pos:=Vector3.ZERO
 var before:=Vector3.ZERO
 var path:=Basis.IDENTITY
@@ -31,6 +32,8 @@ var mach:=0.
 var v_speed:=0.
 var asl:=0.
 var agl:=0.
+var tank:float:
+	get:return 10300. if is_su else 8070.
 var fuel:=8070.
 var integrity:=100.
 var gas:=.63
@@ -106,6 +109,7 @@ var profile_age:=0.
 
 func start(terrain,p:Vector3,v:float,hdg:float,angle:float,down:=false,contact:=false):
 	coast=terrain
+	fuel=tank
 	pos=p
 	speed=v
 	ground=contact
@@ -168,9 +172,9 @@ func autopilot(mode:String)->String:
 		return "자동 착륙 보조"
 	return "표적 방향 조종 보조"
 
-func toggle_gear()->String:
+func toggle_gear(metric:=false)->String:
 	if ground:return "지상에서 착륙장치 수납 불가"
-	if not gear_down and ias>162.:return "감속 후 착륙장치 전개  ·  315 KT 이하"
+	if not gear_down and ias>162.:return "감속 후 착륙장치 전개  ·  "+("583 km/h" if metric else "315 KT")+" 이하"
 	gear_down=not gear_down
 	dry_cruise=false
 	if not gear_down and control=="APP":control="MAN"
@@ -308,7 +312,10 @@ func steer(inputs:Vector3,dt:float)->Vector3:
 		if abs(pitch)>1.37:
 			demand=clampf(demand-(1 if pitch>0 else -1)*(abs(pitch)-1.37)*5.,-1.,1.)
 		if control=="MAN" and abs(inputs.x)<.03:demand=clampf(-pitch*.32,-.272,.272)
-	roll_rate=move_toward(roll_rate,rtarget,(6.68 if assisted else 5.1)*dt)
+	# Extra low-speed authority is reserved for manual, clean flight.
+	var authority=vector_assist()
+	rtarget*=1.+.108*authority
+	roll_rate=move_toward(roll_rate,rtarget,(6.68 if assisted else 5.1)*dt*(1.+.206*authority))
 	return Vector3(demand,roll_rate/2.4,rudder)
 
 func push(dt:float,throttle_axis:float,burn:bool,braking:bool):
@@ -365,7 +372,7 @@ func advance(dt:float,axes:Vector3,throttle_axis:float,boost:bool,braking:bool):
 	var command:=steer(axes,dt)
 	ax=ax.lerp(command,1.-exp(-dt*6.61))
 	push(dt,throttle_axis,boost,braking or route_brake)
-	weight_factor=(.906+fuel*.00001387)
+	weight_factor=.906+fuel/tank*.1119309
 	if ground:
 		roll_ground(dt)
 	else:
@@ -412,6 +419,10 @@ func roll_ground(dt:float):
 		rotating=0.
 		parking=false
 
+func vector_assist()->float:
+	if not is_su or control!="MAN" or ground or gear>.01:return 0.
+	return (1.-smoothstep(143.,319.,ias))*smoothstep(48.,105.,ias)*(.53+.47*thrust)
+
 func fly(dt:float):
 	var v:Vector3=-path.z
 	var right:=path.x.rotated(v,roll_rate*dt)
@@ -422,11 +433,13 @@ func fly(dt:float):
 	if limits or control!="MAN":
 		lift0=cos(pitch)/maxf(.304,cos(roll))
 	var max_g:=clampf(pow(ias/(60.-flaps*9.),2.)/weight_factor,.02,9.15)
-	var demand=lift0+ax.x*minf(7.96,maxf(3.116,speed*.043))
+	var authority=vector_assist()
+	max_g=minf(9.15,max_g*(1.+.173*authority))
+	var demand=lift0+ax.x*minf(7.96,maxf(3.116,speed*.043)*(1.+.167*authority))
 	if control=="APP":demand=lift0+ax.x*3.77
 	g_load=lerpf(g_load,clampf(demand,-minf(3.45,max_g*.637),max_g),1.-exp(-dt*9.209))
 	stall=ias<(64.-flaps*10.)*sqrt(weight_factor) or (max_g<.92 and g_load>max_g*.86)
-	var yaw_load=ax.z*clampf(speed/112.,.42,1.)*1.38
+	var yaw_load=ax.z*clampf(speed/112.,.42,1.)*(1.38+.617*authority)
 	var accel=up*(G*g_load)+right*(yaw_load*G)-Vector3.UP*G
 	if stall:
 		accel.y-=2.114
@@ -436,12 +449,13 @@ func fly(dt:float):
 	up=right.cross(forward).normalized()
 	path=Basis(right,up,-forward).orthonormalized()
 	var power=(thrust*15.16+(.0 if not dry_cruise else 9.382)+(29.91 if afterburner else 0.))
+	if is_su:power-=1.338*float(dry_cruise)+5.33*float(afterburner)
 	var parasitic=1.195+10.18*pow(mach,1.76)+1.345*exp(-pow((mach-.996)/.14,2.))
 	var induced=.819*g_load*g_load*clampf(134./maxf(30.,ias),.245,2.2)
 	var resistance=parasitic+induced+gear*(1.791+.000081*ias*ias)+brake*(9.56+mach*14.48)
 	if stall:resistance+=1.32
 	var dv=power/weight_factor-resistance-G*v.y
-	var ceiling=2.234+clampf(asl/72000.,0.,.075)
+	var ceiling=2.036 if is_su else 2.234+clampf(asl/72000.,0.,.075)
 	if mach>ceiling:dv=minf(dv,-16.-(mach-ceiling)*29.)
 	speed=clampf(speed+dv*dt,23.,801.)
 	velocity=forward*speed
@@ -451,8 +465,9 @@ func fly(dt:float):
 		pos.y=14400.
 		if pitch>.0:path=Basis(Vector3.UP,-yaw)*Basis(Vector3.RIGHT,-.025)
 	var aoa1=clampf(.011+g_load*624./maxf(ias*ias,3214.)+ax.x*.032,-.196,.427)
+	aoa1+=authority*ax.x*.129
 	aoa=lerpf(aoa,aoa1,1.-exp(-dt*4.571))
-	drift=lerpf(drift,-ax.z*.076,1.-exp(-dt*3.69))
+	drift=lerpf(drift,-ax.z*(.076+.043*authority),1.-exp(-dt*3.69))
 	body=path*Basis(Vector3.UP,drift)*Basis(Vector3.RIGHT,aoa)
 	if pos.y<coast.floor_at(pos)+CLEARANCE and coast.is_runway(pos):
 		contact_runway()

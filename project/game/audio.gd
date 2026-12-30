@@ -59,6 +59,9 @@ func step(dt:float,g):
 		var fire=clampf(g.h_ignite,0.,1.)
 		level=[lerpf(-43.,-11.5,fire),-35.,-39.+fire*11.6]
 		pitches[0]=lerpf(.562,1.075,fire)
+	if jet.is_su:
+		pitches[0]*=.868+.024*f
+		pitches[1]*=.925
 	if g.watching:level=[-23.,-31.,-14.]
 	for i in 3:
 		gains[i]=lerpf(gains[i],level[i],clampf(dt*5.65,.0,1.))

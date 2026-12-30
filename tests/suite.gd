@@ -111,18 +111,18 @@ func run():
 	elapse(.91)
 	o.fire()
 	elapse(.56)
-	expect(o.queued>0 and g.jet.cheek[0]>.95 and g.jet.rails[0]>0. and g.watching,"AIM-9X rail motion")
+	expect(o.queued>0 and g.jet.cheek[0]>.95 and g.jet.rails[0]>0. and g.watching,o.LABELS[0]+" rail motion")
 	elapse(.26)
 	expect(o.ever_fired==1 and o.shots.size()==1 and g.jet.count_type(0)==1,"separation and inventory")
 	elapse(1.04)
 	expect(g.jet.cheek[0]<=.21 and not o.shots.is_empty() and o.shots[0].lit,"rail and doors close / ignition")
 	elapse(3.04)
-	expect(o.air_score==1 and g.watch_hold>0,"AIM-9X impact")
+	expect(o.air_score==1 and g.watch_hold>0,o.LABELS[0]+" impact")
 	g.launch(3)
 	g.auto_follow=false
 	g.f.pos=o.tracks[0].p+Vector3(0,0,562)
 	for i in 22:clock(.05,Vector3.ZERO,0.,false,false,true)
-	expect(o.gun_rounds<467 and g.f.gun_heat>.25 and o.air_score==1,"gun burst hit and heat")
+	expect(o.gun_rounds<(146 if g.sukhoi else 467) and g.f.gun_heat>.25 and o.air_score==1,"gun burst hit and heat")
 	for task in [3,4,5]:
 		for follow in [false,true]:
 			g.launch(task)
@@ -139,7 +139,7 @@ func run():
 				if g.page=="result":break
 			record()
 			expect(g.page=="result" and g.result_success and o.complete(),"mission %d  follow=%s"%[task,follow])
-			if task==4:expect(o.ever_fired==2,"GBU release count")
+			if task==4:expect(o.ever_fired==2,o.LABELS[2]+" release count")
 			if g.result_success and g.page=="result":
 				g.action("free")
 				elapse(.816)

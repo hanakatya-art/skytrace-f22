@@ -135,11 +135,11 @@ func on_step(dt:float):
 			if o.air_score>=o.objective_air:
 				change(3,"03   /   요격 완료   ·   서해 훈련장으로 이동")
 				o.choose(2,true)
-				hint="3 유도폭탄    K 선회 보조    E 표적 관측    SPACE 투하"
+				hint="3 "+o.LABELS[2]+"    K 선회 보조    E 표적 관측    SPACE "+("발사" if g.jet.cruise_load else "투하")
 		3:
 			if o.target.is_empty() and not o.shots.size() and o.ground_score<o.objective_ground:
-				hint="높은 지형 뒤의 표적    /    J 접근 보조 및 고도 확보" if f.control!="ING" else "접근 중    ·    탐지 후 SPACE 투하"
-			else:hint="3 유도폭탄    K 선회 보조    E 표적 관측    SPACE 투하"
+				hint="높은 지형 뒤의 표적    /    J 접근 보조 및 고도 확보" if f.control!="ING" else "접근 중    ·    탐지 후 SPACE "+("발사" if g.jet.cruise_load else "투하")
+			else:hint="3 "+o.LABELS[2]+"    K 선회 보조    E 표적 관측    SPACE "+("발사" if g.jet.cruise_load else "투하")
 			if o.ground_score>=o.objective_ground:
 				if g.watching:return
 				change(4,"04   /   훈련장 타격 완료   ·   귀환 지시")

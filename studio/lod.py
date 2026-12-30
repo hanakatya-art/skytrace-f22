@@ -12,6 +12,9 @@ scene.frame_set(1)
 bpy.context.view_layer.update()
 originals=[o for o in scene.objects if o.type=='MESH']
 skip=('Jack','Leg','NoseLeg','Wheel','Dart','Fox','Hammer','Stick','PowerLevers','Rail','Pilot','Helmet','F22A_Cheek','F22A_Bay','F22A_Display','F22A_MFD','F22A_Wheel','F22A_Inspection','F22A_SkinLines','F22A_FlightInstruments','F22A_Controller','F22A_EscapeSeat','F22A_Projector','Spark','Plasma')
+sukhoi='Su57' in bpy.data.objects
+if sukhoi:
+ skip+=('Cruise','Glide','HoodActuator','Su57_CheekL','Su57_CheekR','Su57_Bay','Su57_Wheel','Su57_Display','Su57_MFD','Su57_Panelling','Su57_FlightInstruments','Su57_Controller','Su57_EscapeSeat','Su57_Projector','Su57_CockpitTub','Su57_Service')
 def make_mat(name,c,m,r):
  mat=bpy.data.materials.new(name)
  mat.use_nodes=True
@@ -71,17 +74,18 @@ def simplify(o,factor,keep):
  return result
 def build(level):
  coarse=level==2
- stem='F22A_LOD%d'%level
+ stem=('Su57' if sukhoi else 'F22A')+'_LOD%d'%level
  group=bpy.data.collections.new(stem);scene.collection.children.link(group)
  paint=make_mat('RAM • merged tones',(1.,1.,1.),.271,.524)
- canopy=make_mat('Smoked iridium',(.097,.067,.039),.616,.192)
+ canopy=make_mat('Smoked iridium',(.031,.068,.097) if sukhoi else (.097,.067,.039),.616,.192)
  canopy.node_tree.nodes.get('Principled BSDF').inputs['Coat Weight'].default_value=.37
  sz=512 if coarse else 1536
- materials=[paint,tex('01 |',sz,sz,'Strata_%d'%sz),tex('08 |',int(sz*.75),int(sz*.5),'Tail_%d'%sz),canopy]
+ materials=[paint,tex('01 |',sz,sz,('Boreal_%d' if sukhoi else 'Strata_%d')%sz),tex('08 |',int(sz*.75),int(sz*.5),('Falcon_%d' if sukhoi else 'Tail_%d')%sz),canopy]
  palette={};positions=[];faces=[];smooth=[];surface=[];uv=[]
  for o in originals:
   k=o.name
   if k.startswith(skip):continue
+  if sukhoi:k=k.replace('Su57_','F22A_')
   factor=.268 if not coarse else .087
   keep=.093 if not coarse else .277
   if k.startswith(('F22A_Forward','F22A_Chines','F22A_Boat','F22A_Lower','F22A_Inlet','F22A_CentreKeel')):
@@ -91,6 +95,8 @@ def build(level):
   if k.startswith(('Nozzle','F22A_Duct')):
    factor=.21 if not coarse else .146
    keep=.079 if coarse else .045
+  if k.startswith(('Feather','Vector')):
+   factor=.23 if not coarse else .089;keep=.112 if not coarse else .241
   if k.startswith('Nozzle'):
    factor=.355 if not coarse else .184
   if k.startswith(('F22A_Overlays','F22A_Service')):

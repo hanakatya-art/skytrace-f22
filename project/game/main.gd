@@ -13,7 +13,6 @@ const VIEWS=["추적","조종석","광각","무장창","관측"]
 const LIGHT=["정오","일몰","야간"]
 const SKY=["구름 조금","흐림","쾌청"]
 const GFX=["절약","표준","높음"]
-const VEC_EYE=Vector3(0,.896,-4.834)
 const ZOOM=[48.,75.,61.,48.,28.]
 const SAVE="user://coastal.cfg"
 var f
@@ -21,6 +20,10 @@ var course
 var scout
 var flight_team
 var jet
+var sukhoi:=false
+var kh69:=true
+var scorebooks:=[{},{}]
+var display_units:=[false,true]
 var building
 var world
 var fx
@@ -76,6 +79,7 @@ var finished:=-1.
 var end_reason:=""
 var intro:=0.
 var hangar:=0
+var exhibit
 var h_turn:=true
 var h_az:=-.831
 var h_el:=.471
@@ -129,9 +133,16 @@ func _ready():
 	world=Terrain.new()
 	add_child(world)
 	world.build()
-	jet=Airframe.new()
-	add_child(jet)
-	jet.build()
+	sfx=Mixer.new()
+	add_child(sfx)
+	sfx.setup()
+	load_settings()
+	var switches=OS.get_cmdline_user_args()
+	if "--su57" in switches:sukhoi=true
+	if "--f22" in switches:sukhoi=false
+	if "--kh69" in switches:kh69=true
+	if "--kab" in switches:kh69=false
+	create_aircraft()
 	flight_team=load("res://game/formation.gd").new()
 	add_child(flight_team)
 	flight_team.attach(jet,world)
@@ -139,13 +150,10 @@ func _ready():
 	add_child(fx)
 	fx.build()
 	f=Air.new()
+	f.is_su=sukhoi
 	ops=Ops.new()
 	add_child(ops)
 	ops.setup(self)
-	sfx=Mixer.new()
-	add_child(sfx)
-	sfx.setup()
-	load_settings()
 	set_quality(quality)
 	set_sky(time_index,weather_index)
 	var layer=CanvasLayer.new()
@@ -158,6 +166,69 @@ func _ready():
 		get_window().min_size=Vector2i(896,504)
 		if fullscreen:display(true)
 
+func create_aircraft():
+	medal=scorebooks[int(sukhoi)]
+	metric=display_units[int(sukhoi)]
+	jet=Airframe.new()
+	add_child(jet)
+	jet.build(sukhoi,kh69)
+	get_window().title="SKYTRACE  /  "+("Su-57  PAK FA" if sukhoi else "F-22A  RAPTOR")+"  /  Coastal Operations"
+
+func choose_aircraft(ru:bool):
+	if page not in ["home","hangar"] or overlay!="" or ru==sukhoi:return
+	display_units[int(sukhoi)]=metric
+	var old=jet
+	old.visible=false
+	for lcd in old.screens:lcd.material_override=null
+	sukhoi=ru
+	create_aircraft()
+	f.is_su=sukhoi
+	f.fuel=f.tank
+	ops.jet=jet
+	ops.gun_rounds=150 if sukhoi else 480
+	flight_team.attach(jet,world)
+	hud.bind_screens()
+	if page=="hangar":
+		jet.reset_stores(old.all_air)
+		for i in 2:
+			jet.bay[i]=old.bay[i]
+			jet.cheek[i]=old.cheek[i]
+			jet.rails[i]=old.rails[i]
+		if hangar==5:
+			exhibit.attach(jet,mini(exhibit.selection,3 if sukhoi else 2))
+			h_range=exhibit.initial_range
+		if hangar==0:h_range=clampf(h_range*(1.065 if sukhoi else 1./1.065),2.5,32.65)
+		hangar_camera(.0)
+	else:
+		home_camera(.0)
+	old.queue_free()
+	hud.immediate()
+	sound("select")
+	save_settings()
+
+func strike_option():
+	if page not in ["home","hangar"] or overlay!="" or not sukhoi:return
+	if page=="home" and choice==3:
+		notice("요격 임무는 공대공 무장만 사용합니다")
+		return
+	kh69=not kh69
+	jet.cruise_load=kh69
+	if page=="hangar":
+		var old=[jet.bay.duplicate(),jet.cheek.duplicate(),jet.rails.duplicate()]
+		jet.reset_stores(false)
+		jet.bay=old[0]
+		jet.cheek=old[1]
+		jet.rails=old[2]
+		if hangar==5:
+			exhibit.choose(3 if kh69 else 2)
+			h_range=exhibit.initial_range
+		hangar_camera(.0)
+	else:
+		jet.reset_stores(false)
+	hud.immediate()
+	sound("click")
+	save_settings()
+
 func load_settings():
 	var cfg=ConfigFile.new()
 	if cfg.load(SAVE)!=OK:return
@@ -165,20 +236,31 @@ func load_settings():
 	pitch_flip=cfg.get_value("game","invert",false)
 	quality=clampi(cfg.get_value("game","graphics",1),0,2)
 	auto_follow=cfg.get_value("game","track",true)
-	metric=cfg.get_value("game","metric",false)
+	sukhoi=cfg.get_value("game","aircraft","F22A")=="Su57"
+	kh69=cfg.get_value("game","kh69",true)
+	display_units[0]=cfg.get_value("game","metric",false)
+	display_units[1]=cfg.get_value("game","metric_su57",true)
 	time_index=posmod(cfg.get_value("game","sun",0),3)
 	weather_index=posmod(cfg.get_value("game","sky",0),3)
 	fullscreen=cfg.get_value("game","full",false)
 	sfx.enabled=cfg.get_value("game","audio",true)
 	sfx.volume=clampf(cfg.get_value("game","volume",.74),.0,1.)
 	sfx.master()
-	for i in SORTIES.size():medal[i]=cfg.get_value("records",str(i),0)
+	for i in SORTIES.size():
+		scorebooks[0][i]=cfg.get_value("records",str(i),0)
+		scorebooks[1][i]=cfg.get_value("records_su57",str(i),0)
 
 func save_settings():
+	display_units[int(sukhoi)]=metric
 	var cfg=ConfigFile.new()
-	var data={"assist":assisted,"invert":pitch_flip,"graphics":quality,"track":auto_follow,"metric":metric,"sun":time_index,"sky":weather_index,"audio":sfx.enabled,"volume":sfx.volume,"full":fullscreen}
+	cfg.load(SAVE)
+	cfg.set_value("game","aircraft","Su57" if sukhoi else "F22A")
+	cfg.set_value("game","kh69",kh69)
+	cfg.set_value("game","metric_su57",display_units[1])
+	var data={"assist":assisted,"invert":pitch_flip,"graphics":quality,"track":auto_follow,"metric":display_units[0],"sun":time_index,"sky":weather_index,"audio":sfx.enabled,"volume":sfx.volume,"full":fullscreen}
 	for key in data:cfg.set_value("game",key,data[key])
-	for m in medal:cfg.set_value("records",str(m),medal[m])
+	for m in scorebooks[0]:cfg.set_value("records",str(m),scorebooks[0][m])
+	for m in scorebooks[1]:cfg.set_value("records_su57",str(m),scorebooks[1][m])
 	cfg.save(SAVE)
 func display(fs:bool):
 	fullscreen=fs
@@ -205,6 +287,7 @@ func sound(k:String,gain:float=.0,playback:float=1.):
 	sfx.cue(k,gain,playback)
 
 func fresh():
+	if exhibit!=null:exhibit.retire()
 	if building!=null:building.visible=false
 	world.visible=true
 	cam.environment=null
@@ -214,6 +297,7 @@ func fresh():
 	fx.clear()
 	jet.visible=true
 	f=Air.new()
+	f.is_su=sukhoi
 	f.limits=assisted
 	f.takeoff_help=assisted
 	view=0
@@ -303,6 +387,10 @@ func showroom():
 		building=load("res://facility/hangar.gd").new()
 		add_child(building)
 		building.build()
+		exhibit=load("res://game/store_display.gd").new()
+		add_child(exhibit)
+		exhibit.name="Weapon inspection"
+		exhibit.visible=false
 	building.visible=true
 	world.visible=false
 	cam.environment=building.env
@@ -315,7 +403,7 @@ func showroom():
 	ops.reset(0)
 	ops.visible=false
 	h_turn=true
-	h_range=25.13
+	h_range=26.76 if sukhoi else 25.13
 	h_el=.368
 	h_az=-.831
 	h_gear=true
@@ -407,12 +495,29 @@ func home_camera(dt:float):
 	f.pos=Vector3(-7044+54.*sin(menu_time*.126),695+14.*sin(menu_time*.273),1371+64.*cos(menu_time*.125))
 	jet.present(f,clock,false,0.,false)
 	cam.near=.632
-	cam.fov=35.41
+	cam.fov=37.32 if sukhoi else 35.41
 	cam.position=f.pos+Vector3(-18.21+1.3*sin(menu_time*.245),7.44+sin(menu_time*.235),18.465)
 	var right=(f.pos-cam.position).cross(Vector3.UP).normalized()
-	cam.look_at(f.pos-right*5.1+Vector3.UP*.075)
+	cam.look_at(f.pos-right*(5.483 if sukhoi else 5.1)+Vector3.UP*.075)
 	
 func hangar_camera(dt:float):
+	if hangar==5:
+		jet.visible=false
+		exhibit.visible=true
+		exhibit.position=Vector3(0,3.737,0)
+		exhibit.pose(dt)
+		building.pose(3.737,quality)
+		if h_turn and not dragging:h_az+=dt*.293
+		var offset=Vector3(sin(h_az)*cos(h_el),sin(h_el),-cos(h_az)*cos(h_el))
+		cam.near=.028
+		cam.position=exhibit.position+offset*h_range
+		cam.fov=33.4
+		cam.look_at(exhibit.position)
+		cam.rotate_object_local(Vector3.UP,atan(.096))
+		cam.rotate_object_local(Vector3.RIGHT,-.018)
+		return
+	jet.visible=true
+	if exhibit.visible:exhibit.retire()
 	var t0=sin(clock*1.056)
 	var floor_clearance=1.887+1.542*(1.-smoothstep(.02,1.,f.gear))
 	if not h_pit:
@@ -434,6 +539,7 @@ func hangar_camera(dt:float):
 		var amount=1.-exp(-dt*5.35)
 		var dest=Vector3(-PI,0.,6.09) if h_nozzle else Vector3(-2.736,.086,7.269)
 		if h_plan:dest=Vector3(-PI*.5,1.49,6.935)
+		if sukhoi:dest.z+=1.29
 		h_az=lerp_angle(h_az,dest.x,amount)
 		h_el=lerpf(h_el,dest.y,amount)
 		h_range=lerpf(h_range,dest.z,amount)
@@ -445,15 +551,15 @@ func hangar_camera(dt:float):
 	if h_pit:
 		cam.fov=75.
 		cam.near=.035
-		cam.position=f.pos+VEC_EYE
-		cam.rotation=Vector3(-.505+head.y,head.x,0.)
+		cam.position=f.pos+jet.eye
+		cam.rotation=Vector3((-.637 if sukhoi else -.505)+head.y,head.x,0.)
 		return
 	if h_turn and not dragging:h_az+=dt*.156
 	var offset=Vector3(sin(h_az)*cos(h_el),sin(h_el),-cos(h_az)*cos(h_el))
 	var center=f.pos+Vector3(0.,.22,0.)
-	if hangar==1:center+=Vector3(0,.569,-4.555)
-	elif hangar==2:center+=Vector3(0,-.325,6.88)
-	elif hangar==3:center+=Vector3(0,-.79,-.824)
+	if hangar==1:center+=Vector3(0,.569,-5.81 if sukhoi else -4.555)
+	elif hangar==2:center+=Vector3(0,-.325,7.926 if sukhoi else 6.88)
+	elif hangar==3:center+=Vector3(0,-.79,.537 if sukhoi else -.824)
 	cam.near=.06
 	cam.position=center+offset*h_range
 	cam.fov=34.
@@ -473,24 +579,42 @@ func watch_camera():
 		return
 	var s=watch_shot
 	var side=1. if (s.side if not s.is_empty() else ops.slot.get("side",0)) else -1.
-	var local:Vector3
 	var dt=0. if s.is_empty() else s.t
 	var offset=Vector3(side*6.441,-5.925,3.361)
 	if (s.type if not s.is_empty() else ops.weapon)==0:offset=Vector3(side*7.116,-2.336,3.39)
 	var tail=f.pos+f.body*offset
 	center=f.pos+f.body*Vector3(side*.621,-.651,-.69)
+	if sukhoi:
+		var kind=ops.weapon if s.is_empty() else s.type
+		var aft=ops.slot.get("bay",1 if kind==2 else 0)==1 if s.is_empty() else s.bay==1
+		var point=Vector3(side*.342,-.719,2.726 if aft else -1.545)
+		var off=Vector3(side*2.171,-6.64,2.481)
+		if kind==0:
+			point=Vector3(side*2.727,-.744,.719)
+			off=Vector3(side*3.941,-3.442,2.91)
+		tail=f.pos+f.body*(point+off)
+		center=f.pos+f.body*point
 	cam.fov=43.
 	if not s.is_empty():
-		var follow=clampf(smoothstep(.027,.49,dt),0.,1.)
+		var follow=smoothstep(.054,.893 if s.cruise else .586,dt)
 		var d:Vector3=s.dv.normalized()
 		var right=d.cross(Vector3.UP).normalized()
 		if right.length_squared()<.098:right=f.path.x
 		var up=right.cross(d).normalized()
 		var near_end=smoothstep(.747,1.,dt/s.duration)
 		var gap=7.47+near_end*126.+smoothstep(.44,1.52,dt)*6.42
+		if s.cruise:gap-=2.551*(1.-smoothstep(.559,1.864,dt))
 		var chase=s.p-d*gap+right*side*(2.668+near_end*36.)+up*(2.7+near_end*19.)
-		tail=tail.lerp(chase,follow)
-		center=center.lerp(s.p+d*minf(gap*.359,7.),follow)
+		if sukhoi:
+			# Follow the store's displacement from frame one, then orbit to the chase angle.
+			# This avoids crossing the airframe or losing the store below the camera.
+			var start_arm:Vector3=tail-center
+			var end_arm:Vector3=chase-s.p
+			tail=s.p+start_arm.slerp(end_arm,follow)
+			center=s.p+d*minf(gap*.29,5.)*follow
+		else:
+			tail=tail.lerp(chase,follow)
+			center=center.lerp(s.p+d*minf(gap*.359,7.),follow)
 	tail.y=maxf(world.floor_at(tail)+2.1,tail.y)
 	cam.position=tail
 	cam.look_at(center,Vector3.UP)
@@ -511,7 +635,7 @@ func flight_camera(dt:float):
 	if absf(f.pitch)>1.31:stabilize=f.path
 	var jitter=Vector3(sin(clock*117.),sin(clock*161.+1.19),cos(clock*98.))*noise
 	if view==0 or view==2:
-		var radius=22.7 if view==0 else 28.11
+		var radius=(22.7 if view==0 else 28.11)+(1.21 if sukhoi else 0.)
 		var rise=(5.78 if view==0 else 8.64)
 		var loc=stabilize*Basis(Vector3.UP,head.x)*Basis(Vector3.RIGHT,head.y)*Vector3(0,rise,radius)
 		var at=f.pos+loc+jitter*.16
@@ -521,17 +645,19 @@ func flight_camera(dt:float):
 		cam.fov+=clampf(f.mach-1.,0.,1.)*3.44
 	elif view==1:
 		cam.near=.049
-		var pitch=-.336 if not quick_view else -.653
-		cam.position=f.pos+act*VEC_EYE+jitter*.003
+		var pitch=(-.292 if not quick_view else -.863) if sukhoi else (-.336 if not quick_view else -.653)
+		var eye:Vector3=jet.eye
+		if sukhoi and quick_view:eye+=Vector3(0,.013,-.121)
+		cam.position=f.pos+act*eye+jitter*.003
 		cam.basis=act*Basis(Vector3.UP,head.x)*Basis(Vector3.RIGHT,pitch+head.y)
 		if quick_view:cam.fov=clampf(cam.fov*.851,35.,83.)
 	elif view==3:
 		cam.near=.079
-		var a=act*Vector3(-5.127,-5.796,5.66)
+		var a=act*(Vector3(-4.258,-8.525,4.792) if sukhoi else Vector3(-5.127,-5.796,5.66))
 		var dst=f.pos+a
 		dst.y=maxf(dst.y,world.floor_at(dst)+.681)
 		cam.position=dst
-		cam.look_at(f.pos+act*Vector3(0,-.847,-1.12),up)
+		cam.look_at(f.pos+act*Vector3(0,-.847,.57 if sukhoi else -1.12),up)
 	elif view==4:
 		if camera_pos0.distance_to(f.pos)>989.:
 			camera_pos0=f.pos+forward*518.+right*89.+up*32.
@@ -582,7 +708,7 @@ func frame_step(dt:float,axes:Vector3,gas:float,burn:bool,braking:bool,cannon:bo
 	if prev_ground!=f.ground:
 		if f.ground:
 			sound("rubber",1.26)
-			notice("접지   %d KT    ·    강하율 %.1f m/s   ·   B 제동"%[f.touchdown_speed,f.touchdown_rate],4.)
+			notice("접지   %s    ·    강하율 %.1f m/s   ·   B 제동"%[hud.touchdown_value(),f.touchdown_rate],4.)
 			for j in range(8):
 				fx.puff(8,f.pos+Vector3(1.6 if j%2 else -1.6,-1.71,2.42),Vector3(0,1.38,3.565),1.716,.821,7.11,Color(.831,.838,.842,.494),0,.641,.581,.132,.017*j)
 			noise=.948
@@ -724,6 +850,14 @@ func escape():
 	else:home()
 func action(k:String):
 	if k=="":return
+	if k.begins_with("show_store") and page=="hangar" and hangar==5:
+		exhibit.choose(k.trim_prefix("show_store").to_int())
+		h_range=exhibit.initial_range
+		h_el=.524 if exhibit.selection==3 else .197
+		h_az=-1.19
+		sound("select")
+		hangar_camera(0.)
+		return
 	if k.begins_with("site") and scout!=null:
 		scout.jump(k.substr(4).to_int())
 		sound("select")
@@ -762,6 +896,9 @@ func action(k:String):
 		sound("click")
 		return
 	match k:
+		"air_f22":choose_aircraft(false)
+		"air_su57":choose_aircraft(true)
+		"strike_option":strike_option()
 		"start":launch(choice)
 		"explore":explore()
 		"orbit":
@@ -822,6 +959,27 @@ func action(k:String):
 			h_turn=false
 			h_align=true
 			sound("gear",-4,.81 if h_nozzle else .936)
+		"extend":
+			if hangar==5 and exhibit.selection==3:
+				exhibit.open=not exhibit.open
+				sound("gear",-5.,.85)
+		"part5":
+			if page!="hangar":return
+			hangar=5
+			h_pit=false
+			h_afterburner=false
+			h_ignite=0.
+			h_nozzle=false
+			h_turn=false
+			h_align=false
+			h_plan=false
+			exhibit.attach(jet,3 if jet.cruise_load and not jet.all_air else 0)
+			h_range=exhibit.initial_range
+			h_az=-1.19
+			h_el=.524 if exhibit.selection==3 else .197
+			hangar_camera(.0)
+			hud.immediate()
+			sound("select")
 		"part0","part1","part2","part3","part4":
 			hangar=k.right(1).to_int()
 			h_pit=hangar==4
@@ -829,7 +987,7 @@ func action(k:String):
 			h_turn=hangar==0
 			h_az=[-.78,-.87,-2.736,-.41,.0][hangar]
 			h_el=[.378,.384,.086,-1.13,.0][hangar]
-			h_range=[25.81,7.42,7.269,10.63,1.][hangar]
+			h_range=([27.35,7.42,8.559,14.1,1.] if sukhoi else [25.81,7.42,7.269,10.63,1.])[hangar]
 			if hangar==3:
 				h_bays=true
 				h_gear=false
@@ -839,6 +997,7 @@ func action(k:String):
 			h_align=false
 			h_nozzle=false
 			if hangar!=0:h_afterburner=false
+			hangar_camera(.0)
 			hud.immediate()
 			sound("select")
 		"load":jet.reset_stores(not jet.all_air)
@@ -855,7 +1014,7 @@ func landing_help():
 		notice(f.autopilot("MAN"))
 		return
 	if mission==2 or (f.ils_d>0 and f.ils_d<13000 and absf(f.cross)<845. and f.asl<1760 and abs(sin(f.yaw))<.412):
-		if f.ias>157.:notice("착륙 보조  ·  먼저 300 KT 이하로 감속")
+		if f.ias>157.:notice("착륙 보조  ·  먼저 "+("550 km/h" if metric else "300 KT")+" 이하로 감속")
 		else:notice(f.autopilot("APP"))
 	else:notice(f.autopilot("NAV"))
 
@@ -873,7 +1032,7 @@ func flight_key(k:int):
 		KEY_X:ops.counter()
 		KEY_G:
 			var prior=f.gear_down
-			notice(f.toggle_gear())
+			notice(f.toggle_gear(metric))
 			if prior!=f.gear_down:sound("gear")
 		KEY_Z:notice(f.toggle_sc());sound("click")
 		KEY_P:notice(f.autopilot("ALT"));sound("click")
@@ -950,7 +1109,7 @@ func _input(event):
 				if page=="atlas":scout.change_fov(-1 if mult<1. else 1)
 				elif page=="hangar":
 					h_align=false
-					h_range=clampf(h_range*mult,2.5,32.65)
+					h_range=clampf(h_range*mult,1.15 if hangar==5 else 2.5,10.5 if hangar==5 else 32.65)
 				else:zoom=clampf(zoom*mult,.412,1.671)
 				return
 			if event.button_index==MOUSE_BUTTON_RIGHT or page in ["hangar","atlas"]:dragging=true
@@ -964,7 +1123,7 @@ func _input(event):
 			k=event.physical_keycode if event.physical_keycode else k
 	elif event is InputEventJoypadButton and event.pressed:
 		var nav:bool=page!="flight" or overlay!=""
-		k={JOY_BUTTON_A:KEY_ENTER if nav else KEY_SPACE,JOY_BUTTON_B:KEY_ESCAPE if nav else KEY_X,JOY_BUTTON_Y:KEY_TAB,JOY_BUTTON_START:KEY_ESCAPE,JOY_BUTTON_BACK:KEY_V,JOY_BUTTON_DPAD_UP:KEY_UP if nav else KEY_1,JOY_BUTTON_DPAD_DOWN:KEY_DOWN if nav else KEY_2,JOY_BUTTON_DPAD_RIGHT:KEY_3,JOY_BUTTON_DPAD_LEFT:KEY_G}.get(event.button_index,0)
+		k={JOY_BUTTON_A:KEY_ENTER if nav else KEY_SPACE,JOY_BUTTON_B:KEY_ESCAPE if nav else KEY_X,JOY_BUTTON_Y:KEY_TAB,JOY_BUTTON_START:KEY_ESCAPE,JOY_BUTTON_BACK:KEY_V,JOY_BUTTON_DPAD_UP:KEY_UP if nav else KEY_1,JOY_BUTTON_DPAD_DOWN:KEY_DOWN if nav else KEY_2,JOY_BUTTON_DPAD_RIGHT:KEY_RIGHT if nav else KEY_3,JOY_BUTTON_DPAD_LEFT:KEY_LEFT if nav else KEY_G,JOY_BUTTON_X:KEY_R if nav else 0}.get(event.button_index,0)
 	else:return
 	if k==KEY_ESCAPE:
 		escape()
@@ -987,6 +1146,13 @@ func _input(event):
 		elif k in [KEY_DOWN,KEY_S,KEY_RIGHT]:menu_cursor=posmod(menu_cursor+1,items.size());sound("select",-3)
 		elif k in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:action(items[menu_cursor%items.size()])
 		return
+	if page in ["home","hangar"]:
+		if k in [KEY_LEFT,KEY_RIGHT,KEY_Q,KEY_E]:
+			choose_aircraft(true if k==KEY_E else false if k==KEY_Q else not sukhoi)
+			return
+		if k==KEY_R and sukhoi:
+			strike_option()
+			return
 	if page=="home":
 		if k in [KEY_UP,KEY_W]:action("sel"+str(posmod(choice-1,SORTIES.size())))
 		elif k in [KEY_DOWN,KEY_S]:action("sel"+str((choice+1)%SORTIES.size()))
@@ -1006,7 +1172,12 @@ func _input(event):
 		elif k in [KEY_F9,KEY_BACKSPACE]:home()
 	elif page=="hangar":
 		if k==KEY_U:hud_on=not hud_on
-		if k>=KEY_1 and k<=KEY_5:action("part"+str(k-KEY_1))
+		if k>=KEY_1 and k<=KEY_6:action("part"+str(k-KEY_1));return
+		if hangar==5:
+			if k==KEY_TAB:action("show_store"+str(exhibit.selection+1))
+			elif k==KEY_A:action("extend")
+			elif k==KEY_SPACE:action("look")
+			return
 		if k in [KEY_B,KEY_G,KEY_C,KEY_A,KEY_Z,KEY_N,KEY_T,KEY_SPACE,KEY_L]:
 			action({KEY_B:"demo_bays",KEY_G:"demo_gear",KEY_C:"demo_hood",KEY_A:"demo_flaps",KEY_Z:"demo_boost",KEY_N:"demo_nozzle",KEY_T:"demo_plan",KEY_SPACE:"look",KEY_L:"load"}[k])
 	elif page=="flight":flight_key(k)

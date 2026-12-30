@@ -1,7 +1,6 @@
 extends Node3D
 # Display-only flight team. The escorts are friendly, independent of training targets.
-const NEAR=preload("res://aircraft/F22A_LOD1.glb")
-const FAR=preload("res://aircraft/F22A_LOD2.glb")
+const MODELS=["res://aircraft/F22A_LOD%d.glb","res://aircraft/Su57_LOD%d.glb"]
 const CALLS=["단독 비행","2기 편대","3기 편대","종대 비행"]
 const POSITIONS=[[],[Vector3(-17.7,1.85,-49.)],[Vector3(-18.71,1.92,-52.),Vector3(18.71,2.28,-52.)],[Vector3(-6.,7.,-61.),Vector3(8.,17.,-192.)]]
 var units=[]
@@ -11,6 +10,10 @@ var world
 var elapsed:=0.
 
 func attach(jet,field):
+	for item in units:
+		item.node.visible=false
+		item.node.queue_free()
+	units.clear()
 	world=field
 	airframe=jet
 	name="Display team"
@@ -23,12 +26,15 @@ func reset():
 	for item in units:item.node.visible=false
 
 func prepare():
+	var path:String=MODELS[int(airframe.is_su)]
+	var close_mesh:PackedScene=load(path%1)
+	var far_mesh:PackedScene=load(path%2)
 	for i in 2:
 		var point=Node3D.new()
 		point.name="Echo %02d"%(i+2)
 		add_child(point)
-		var high=NEAR.instantiate()
-		var low=FAR.instantiate()
+		var high=close_mesh.instantiate()
+		var low=far_mesh.instantiate()
 		point.add_child(high);point.add_child(low)
 		for inst in [high,low]:
 			for surface in inst.find_children("*","MeshInstance3D",true,false):
@@ -41,9 +47,9 @@ func prepare():
 					surface.set_surface_override_material(index,mat)
 		var lights=[]
 		for sign0 in [-1,1]:
-			var nav=airframe.glint(Vector3(sign0*6.741,-.04,3.461),Color("39f3a6") if sign0>0 else Color("ff3a29"),1.28,.51)
-			var strobe=airframe.glint(Vector3(sign0*3.161,2.943,6.23),Color("f4ffff"),2.4,.68)
-			var fire=airframe.glint(Vector3(sign0*.906,-.105,7.74),Color("ffad5d"),2.518,.261)
+			var nav=airframe.glint(airframe.wingtip(sign0),Color("39f3a6") if sign0>0 else Color("ff3a29"),1.28,.51)
+			var strobe=airframe.glint(airframe.fin_light(sign0),Color("f4ffff"),2.4,.68)
+			var fire=airframe.glint(Vector3(sign0*1.45,-.142,8.74) if airframe.is_su else Vector3(sign0*.906,-.105,7.74),Color("ffad5d"),2.518,.261)
 			for l in [nav,strobe,fire]:l.reparent(point,false)
 			lights.append([nav,strobe,fire])
 		point.visible=false
